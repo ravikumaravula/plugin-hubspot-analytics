@@ -78,6 +78,14 @@ def test_navigation_points_into_this_plugin():
     assert MANIFEST["navigation"] and all(n["path"].startswith(f"/plugin/{SLUG}") for n in MANIFEST["navigation"])
 
 
+def test_every_navigation_entry_is_a_declared_dashboard_and_there_are_several():
+    """One navigation entry gives a single sidebar link; two or more give the expandable group with
+    Data guide and Settings, like the other plugins. Each entry's last path segment names a dashboard tab."""
+    names = {d["name"] for d in MANIFEST["dashboards"]}
+    assert len(MANIFEST["navigation"]) >= 2
+    assert {n["path"].rsplit("/", 1)[-1] for n in MANIFEST["navigation"]} == names
+
+
 def test_repository_is_the_external_plugin_repo():
     repo = MANIFEST["repository"]
     assert repo.startswith("https://github.com/") and repo.rstrip("/").endswith(SLUG) and "nousviz-app" not in repo

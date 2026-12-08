@@ -5,7 +5,7 @@
 
 name: hubspot-analytics
 display_name: HubSpot Analytics
-version: 0.1.1
+version: 0.2.0
 description: >
   HubSpot CRM and funnel analytics in NousViz. Paste a HubSpot private-app access
   token and the plugin syncs contacts, companies, deals and pipeline stages,
@@ -102,14 +102,20 @@ databases:
       - hubspot_sync_state
 
 navigation:
-  - label: HubSpot Analytics
-    path: /plugin/hubspot-analytics
+  - label: Overview
+    path: /plugin/hubspot-analytics/overview
+    icon: LayoutDashboard
+  - label: Deals
+    path: /plugin/hubspot-analytics/deals
     icon: BarChart2
 
 dashboards:
   - name: overview
     label: Overview
     file: dashboards/overview.yaml
+  - name: deals
+    label: Deals
+    file: dashboards/deals.yaml
 
 sync:
   script: src/hubspot_analytics_sync.py

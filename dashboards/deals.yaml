@@ -1,0 +1,134 @@
+# Deals: where the money is, what is about to close, and what has gone quiet.
+# Every panel reads only this plugin's tables.
+title: Deals
+db_engine: postgres
+refresh_seconds: 300
+
+panels:
+  - id: avg_won_deal_90d
+    type: stat
+    label: Average won deal (90 days)
+    query: >
+      SELECT coalesce(round(avg(d.amount), 2), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND s.is_closed_won AND d.amount IS NOT NULL
+        AND d.close_date >= now() - interval '90 days'
+    fallback_empty: true
+
+  - id: sales_cycle_days_90d
+    type: stat
+    label: Average sales cycle (days, won in 90 days)
+    query: >
+      SELECT coalesce(round(avg(extract(epoch FROM (d.close_date - d.created_hs)) / 86400)::numeric, 1), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND s.is_closed_won AND d.close_date >= d.created_hs
+        AND d.close_date >= now() - interval '90 days'
+    fallback_empty: true
+
+  - id: closing_30d_value
+    type: stat
+    label: Open value expected to close in 30 days
+    query: >
+      SELECT coalesce(sum(d.amount), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+        AND d.close_date >= now() AND d.close_date < now() + interval '30 days'
+    fallback_empty: true
+
+  - id: stale_open_count
+    type: stat
+    label: Open deals not touched for 30 days
+    query: >
+      SELECT count(*) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed AND d.updated_hs < now() - interval '30 days'
+    fallback_empty: true
+
+  # Open value per stage, in pipeline order: where the pipeline's money sits.
+  - id: open_value_by_stage
+    type: bar_chart
+    label: Open pipeline value by stage
+    query: >
+      SELECT s.pipeline_label || ' / ' || s.stage_label AS x, coalesce(sum(d.amount), 0) AS y
+      FROM hubspot_pipeline_stages s
+      LEFT JOIN hubspot_deals d
+             ON d.pipeline_id = s.pipeline_id AND d.stage_id = s.stage_id AND NOT d.archived
+      WHERE NOT s.is_closed
+      GROUP BY s.pipeline_label, s.stage_label, s.pipeline_id, s.display_order
+      ORDER BY s.pipeline_id, s.display_order
+    x_key: x
+    y_key: y
+    x_label: Pipeline / stage
+    y_label: Open value
+    fallback_empty: true
+
+  - id: won_value_monthly
+    type: line_chart
+    label: Won value per month (12 months)
+    query: >
+      SELECT date_trunc('month', d.close_date) AS x, coalesce(sum(d.amount), 0) AS y
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND s.is_closed_won AND d.close_date >= now() - interval '12 months'
+      GROUP BY 1 ORDER BY 1
+    x_key: x
+    y_key: y
+    x_label: Month
+    y_label: Won value
+    fallback_empty: true
+
+  # Owners are HubSpot owner ids: names are not stored.
+  - id: open_deals_by_owner
+    type: bar_chart
+    label: Open deals by owner (HubSpot owner id)
+    query: >
+      SELECT coalesce(d.owner_id, 'unassigned') AS x, count(*) AS y
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+      GROUP BY 1 ORDER BY y DESC, x LIMIT 10
+    x_key: x
+    y_key: y
+    x_label: Owner id
+    y_label: Open deals
+    fallback_empty: true
+
+  - id: closing_soon
+    type: table
+    label: Open deals expected to close in the next 30 days
+    query: >
+      SELECT d.name, s.stage_label AS stage, d.amount, d.close_date
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+        AND d.close_date >= now() AND d.close_date < now() + interval '30 days'
+      ORDER BY d.close_date, d.amount DESC NULLS LAST
+      LIMIT 15
+    columns:
+      - { key: name,       label: Deal }
+      - { key: stage,      label: Stage }
+      - { key: amount,     label: Amount }
+      - { key: close_date, label: Expected close, type: datetime }
+    fallback_empty: true
+
+  # Open deals nobody has changed in HubSpot for a month: candidates to follow up or close out.
+  - id: stale_open_deals
+    type: table
+    label: Open deals not updated for 30 days
+    query: >
+      SELECT d.name, s.stage_label AS stage, d.amount, d.updated_hs
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed AND d.updated_hs < now() - interval '30 days'
+      ORDER BY d.updated_hs, d.amount DESC NULLS LAST
+      LIMIT 15
+    columns:
+      - { key: name,       label: Deal }
+      - { key: stage,      label: Stage }
+      - { key: amount,     label: Amount }
+      - { key: updated_hs, label: Last changed, type: datetime }
+    fallback_empty: true

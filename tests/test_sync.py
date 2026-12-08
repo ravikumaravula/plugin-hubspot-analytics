@@ -534,13 +534,81 @@ def test_overview_dashboard_queries_run_and_match_the_data(db, hs):
         rows(pid)                                             # every panel's SQL is valid
 
 
+def all_panels():
+    out = {}
+    for d in yaml.safe_load((ROOT / "plugin.yaml").read_text())["dashboards"]:
+        for p in yaml.safe_load((ROOT / d["file"]).read_text())["panels"]:
+            out[f"{d['name']}/{p['id']}"] = p
+    return out
+
+
 @needs_db
-def test_dashboard_is_empty_not_broken_before_the_first_sync(db):
-    panels = yaml.safe_load((ROOT / "dashboards/overview.yaml").read_text())["panels"]
+def test_every_dashboard_is_empty_not_broken_before_the_first_sync(db):
     cur = db.cursor()
-    for p in panels:
-        cur.execute(p["query"])
+    for panel in all_panels().values():
+        cur.execute(panel["query"])
         cur.fetchall()
+
+
+@needs_db
+def test_deals_dashboard_queries_match_the_data(db, hs):
+    run_sync(hs)
+    panels, cur = all_panels(), db.cursor()
+
+    def rows(name):
+        cur.execute(panels[f"deals/{name}"]["query"])
+        return cur.fetchall()
+
+    now = dt.datetime.now(dt.timezone.utc)
+    ts = client_mod.parse_timestamp
+    kind = lambda d: d["properties"]["dealstage"]                       # noqa: E731
+    amount = lambda d: Decimal(d["properties"]["amount"]) if d["properties"]["amount"] else None   # noqa: E731
+    open_ = [d for d in hs.deals if kind(d) in ("appointment", "qualified")]
+    won = [d for d in hs.deals if kind(d) == "closedwon"]
+
+    # open value by stage: the stages' values add up to the open pipeline value, in pipeline order
+    by_stage = rows("open_value_by_stage")
+    assert [r[0] for r in by_stage] == ["Sales Pipeline / Appointment", "Sales Pipeline / Qualified"]
+    assert sum(r[1] for r in by_stage) == sum(amount(d) for d in open_ if amount(d))
+
+    # won value per month: 12 months of won deals, all of the fixture's won deals fall inside
+    assert sum(r[1] for r in rows("won_value_monthly")) == sum(amount(d) for d in won if amount(d))
+
+    # average won deal (90 days): only deals that have an amount, closed in the last 90 days
+    recent = [amount(d) for d in won if amount(d) and ts(d["properties"]["closedate"]) >= now - dt.timedelta(days=90)]
+    assert float(rows("avg_won_deal_90d")[0][0]) == pytest.approx(round(float(sum(recent) / len(recent)), 2), abs=0.01)
+
+    # sales cycle: closed after created, in days, one decimal
+    cycles = [(ts(d["properties"]["closedate"]) - ts(d["createdAt"])).total_seconds() / 86400 for d in won
+              if ts(d["properties"]["closedate"]) >= ts(d["createdAt"])
+              and ts(d["properties"]["closedate"]) >= now - dt.timedelta(days=90)]
+    assert float(rows("sales_cycle_days_90d")[0][0]) == pytest.approx(sum(cycles) / len(cycles), abs=0.1)
+
+    # closing soon: open deals with a close date inside the next 30 days (fixture: +10 days, none for i % 8 == 0)
+    soon = [d for d in open_ if d["properties"]["closedate"]]
+    assert rows("closing_30d_value")[0][0] == sum(amount(d) for d in soon if amount(d))
+    listed = rows("closing_soon")
+    assert len(listed) == 15 and all(now <= r[3] < now + dt.timedelta(days=30) for r in listed)
+    assert [r[3] for r in listed] == sorted(r[3] for r in listed)
+
+    # open deals by owner: one owner in the fixture, and an unowned deal shows as 'unassigned'
+    cur.execute("UPDATE hubspot_deals SET owner_id = NULL WHERE id = %s", (open_[0]["id"],))
+    db.commit()
+    owners = dict(rows("open_deals_by_owner"))
+    assert owners == {"77": len(open_) - 1, "unassigned": 1}
+
+    # nothing is stale yet (everything changed a day ago); age three open deals and they appear
+    assert rows("stale_open_count")[0][0] == 0 and rows("stale_open_deals") == []
+    cur.execute("UPDATE hubspot_deals SET updated_hs = now() - interval '60 days' WHERE id = ANY(%s)",
+                ([d["id"] for d in open_[:3]],))
+    db.commit()
+    assert rows("stale_open_count")[0][0] == 3
+    stale = rows("stale_open_deals")
+    assert len(stale) == 3 and {r[0] for r in stale} == {d["properties"]["dealname"] for d in open_[:3]}
+    # a won deal that has gone quiet is not "stale": only open deals are
+    cur.execute("UPDATE hubspot_deals SET updated_hs = now() - interval '60 days' WHERE id = %s", (won[0]["id"],))
+    db.commit()
+    assert rows("stale_open_count")[0][0] == 3
 
 
 @needs_db

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Added
+- **Deals** dashboard: average won deal, average sales cycle, open value expected to close in 30 days, open
+  deals not touched for 30 days, open value by stage, won value per month, open deals by owner, and the lists of
+  deals about to close and gone quiet.
+- The plugin now has two navigation entries, so NousViz shows it as an expandable group (Overview, Deals,
+  Data guide, Settings) like other plugins, instead of a single link.
+
 ## [0.1.1] - 2026-12-08
 
 ### Fixed

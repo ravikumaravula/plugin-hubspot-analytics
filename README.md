@@ -26,6 +26,11 @@ In NousViz: Marketplace → Install from URL →
 - contacts by lifecycle stage (the contact funnel)
 - deals created per week, and the 15 largest open deals
 
+**Deals**:
+- average won deal and average sales cycle (last 90 days), open value expected to close in 30 days
+- open pipeline value by stage, won value per month, open deals by owner
+- the open deals about to close, and the open deals nobody has touched for 30 days
+
 ## What to know
 
 - **Datasets.** Deals (with their pipeline stages), companies and contacts each have a Yes/No switch. A

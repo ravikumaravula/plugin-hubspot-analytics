@@ -95,6 +95,27 @@ def test_token_field_is_secret():
             assert f["type"] == "password" or f.get("secret") is True, name
 
 
+def test_select_options_are_plain_strings_the_settings_form_can_render():
+    """NousViz's settings form draws a select from `options` as plain strings
+    (<option value={opt}>{opt}</option>); {label, value} objects do not render."""
+    fields = [f for c in MANIFEST["connections"] for f in c["fields"]] + MANIFEST["settings"]
+    selects = [f for f in fields if f["type"] == "select"]
+    assert selects
+    for f in selects:
+        assert f["options"] and all(isinstance(o, str) for o in f["options"]), f["name"]
+        assert str(f.get("default")) in f["options"], f["name"]
+
+
+def test_dropdowns_and_numbers_are_settings_not_connection_fields():
+    """The Settings tab draws select and toggle (and fills defaults) only for `settings:` fields; a connection
+    field of any type other than text, password, file, port, cron or url shows as a plain text box."""
+    plain = {"text", "password", "file", "port", "cron", "url"}
+    assert all(f["type"] in plain for c in MANIFEST["connections"] for f in c["fields"])
+    assert {s["name"] for s in MANIFEST["settings"]} == {"sync_deals", "sync_companies", "sync_contacts",
+                                                         "full_refresh_days"}
+    assert all("default" in s for s in MANIFEST["settings"])
+
+
 def test_core_manifest_validators_accept_the_manifest():
     core = ROOT.parent / "nousviz-app" / "apps" / "api"
     if not core.is_dir():

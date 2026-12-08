@@ -65,6 +65,7 @@ def _install_sdk() -> None:
     sdk.log_event = lambda level, message, detail=None, **_: EVENTS.append((level, message))
     settings = types.ModuleType("nousviz_sdk.settings")
     settings.get_connection_field = lambda plugin, name, default=None: SETTINGS.get(name, default)
+    settings.get_setting = lambda plugin, key, default=None: SETTINGS.get(key, default)
     sync = types.ModuleType("nousviz_sdk.sync")
     sync.BaseSyncScript = BaseSyncScript
     jobs = types.ModuleType("nousviz_sdk.jobs")
@@ -653,6 +654,13 @@ def test_switching_deals_off_skips_pipelines_too(db, hs):
     assert result["objects"]["stages"] == {"status": "off"} and result["rows"]["companies"] == 130
     assert not any("deals" in p for _, p in paths(hs))
     assert scalar(db, "SELECT count(*) FROM hubspot_pipeline_stages") == 0
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("yes", True), ("no", False), ("No", False), (" NO ", False), (None, True), ("", True), ("true", True),
+    (False, False), (True, True), ("false", False), ("off", False), ("0", False)])
+def test_yes_no_settings_are_read_leniently(value, expected):
+    assert store._is_on(value) is expected
 
 
 @needs_db

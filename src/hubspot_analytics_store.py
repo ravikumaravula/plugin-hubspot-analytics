@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterable
 from psycopg2.extras import execute_values
 
 from nousviz_sdk import get_credential, get_pg_conn
-from nousviz_sdk.settings import get_connection_field
+from nousviz_sdk.settings import get_connection_field, get_setting
 
 from hubspot_analytics_client import (
     HubSpotAuthError,
@@ -54,10 +54,15 @@ def load_config() -> Config:
     return Config(
         access_token=token,
         expected_portal_id=str(get_connection_field(PLUGIN_SLUG, "expected_portal_id") or "").strip(),
-        enabled={k: str(get_connection_field(PLUGIN_SLUG, f"sync_{k}") or "yes").strip().lower() != "no"
-                 for k in OBJECT_KINDS},
-        full_refresh_days=_days(get_connection_field(PLUGIN_SLUG, "full_refresh_days")),
+        enabled={k: _is_on(get_setting(PLUGIN_SLUG, f"sync_{k}")) for k in OBJECT_KINDS},
+        full_refresh_days=_days(get_setting(PLUGIN_SLUG, "full_refresh_days")),
     )
+
+
+def _is_on(value: Any) -> bool:
+    """A yes/no setting. Only an explicit no (or false, off, 0) turns it off;
+    unset or blank is on, as the default says."""
+    return str(value if value is not None else "").strip().lower() not in ("no", "false", "off", "0")
 
 
 def _days(value: Any) -> int:

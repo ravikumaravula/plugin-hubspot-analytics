@@ -5,7 +5,7 @@
 
 name: hubspot-analytics
 display_name: HubSpot Analytics
-version: 0.1.0
+version: 0.1.1
 description: >
   HubSpot CRM and funnel analytics in NousViz. Paste a HubSpot private-app access
   token and the plugin syncs contacts, companies, deals and pipeline stages,
@@ -53,47 +53,43 @@ connections:
           A token belongs to exactly one HubSpot portal. Enter that portal's
           id (shown in HubSpot's account menu) and a sync stops with a clear
           message if the pasted token is for a different portal.
-      - name: sync_deals
-        label: Deals and pipelines
-        type: select
-        required: false
-        default: "yes"
-        options:
-          - { label: "Yes: sync deals and their pipeline stages", value: "yes" }
-          - { label: "No: do not fetch deals", value: "no" }
-        description: >
-          Needed for the pipeline panels. Switched-off datasets are not
-          requested from HubSpot at all.
-      - name: sync_companies
-        label: Companies
-        type: select
-        required: false
-        default: "yes"
-        options:
-          - { label: "Yes: sync companies", value: "yes" }
-          - { label: "No: do not fetch companies", value: "no" }
-      - name: sync_contacts
-        label: Contacts
-        type: select
-        required: false
-        default: "yes"
-        options:
-          - { label: "Yes: sync contacts (stores emails and names)", value: "yes" }
-          - { label: "No: do not fetch contacts (no personal data stored)", value: "no" }
-        description: >
-          Needed for the contact lifecycle funnel. Choose No to keep
-          personal data out of NousViz.
-      - name: full_refresh_days
-        label: Full refresh every (days)
-        type: number
-        required: false
-        default: 7
-        description: >
-          After the first sync, each run fetches only records changed since
-          the last one. HubSpot's change search cannot see deleted records, so
-          every this many days the plugin re-reads everything to notice them.
-          0 turns this off (deleted records then stay until you click Full
-          resync).
+
+# What to fetch. These live in `settings:` (not under the connection) because
+# NousViz's Settings tab draws dropdowns and fills defaults only for settings
+# fields; connection fields are always plain text boxes.
+settings:
+  - name: sync_deals
+    label: Sync deals and pipelines
+    type: select
+    default: "yes"
+    options: ["yes", "no"]
+    description: >
+      yes: fetch deals and their pipeline stages (needed for the pipeline
+      panels). no: do not fetch them. A dataset that is off is not requested
+      from HubSpot at all.
+  - name: sync_companies
+    label: Sync companies
+    type: select
+    default: "yes"
+    options: ["yes", "no"]
+    description: "yes: fetch companies. no: do not fetch them."
+  - name: sync_contacts
+    label: Sync contacts
+    type: select
+    default: "yes"
+    options: ["yes", "no"]
+    description: >
+      yes: fetch contacts (stores emails and names; needed for the contact
+      lifecycle funnel). no: do not fetch them, so no personal data is stored.
+  - name: full_refresh_days
+    label: Full refresh every (days)
+    type: number
+    default: 7
+    description: >
+      After the first sync, each run fetches only records changed since the
+      last one. HubSpot's change search cannot see deleted records, so every
+      this many days the plugin re-reads everything to notice them. 0 turns
+      this off (deleted records then stay until you click Full resync).
 
 databases:
   postgres:

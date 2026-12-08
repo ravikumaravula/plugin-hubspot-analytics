@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Fixed
+- The sync switches and the refresh interval were shown as plain text boxes. NousViz draws dropdowns and fills in
+  defaults only for fields in a plugin's `settings:` block, not for connection fields, so they moved there. The
+  options are plain `yes` / `no` strings, which is what the form can render. Blank or missing means yes, and
+  `true`/`false` are understood too.
+
 ## [0.1.0] - 2026-12-08
 
 First release.

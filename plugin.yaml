@@ -5,7 +5,7 @@
 
 name: hubspot-analytics
 display_name: HubSpot Analytics
-version: 0.3.0
+version: 0.3.1
 description: >
   HubSpot CRM and funnel analytics in NousViz. Paste a HubSpot private-app access
   token and the plugin syncs contacts, companies, deals and pipeline stages,
@@ -40,6 +40,7 @@ connections:
       - name: access_token
         label: Access token
         type: password
+        secret: true
         required: true
         description: >
           Stored encrypted. Create it in HubSpot under Settings, Integrations,

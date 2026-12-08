@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-08
+
+### Changed
+- The access token field is now masked in Settings (`secret: true`); it was always stored encrypted.
+- README: demo video, assumptions, known limitations and what a reviewer needs to test.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

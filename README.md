@@ -4,6 +4,8 @@ HubSpot CRM and funnel analytics in [NousViz](https://github.com/nousviz/nousviz
 pipeline stages, companies and contacts copied into Postgres, with a pipeline and funnel dashboard that is
 useful straight after the first sync. Read-only: it never writes to HubSpot.
 
+**Demo video:** https://youtu.be/8oj7oEwciHo
+
 ## Install
 
 In NousViz: Marketplace → Install from URL →
@@ -45,9 +47,23 @@ In NousViz: Marketplace → Install from URL →
   (a setting) or on **Full resync**; records that are gone are then flagged archived and left out of the dashboard.
 - **One portal.** A token belongs to one HubSpot portal. Enter its id as *Expected portal id* to refuse a wrong token.
 - **Personal data.** Contacts hold emails and names. Switch contacts off to keep them out of NousViz.
-- **Owners** appear as HubSpot owner ids, not names. Amounts are in the portal's currency, unconverted.
 - Scopes, request counts, pagination, rate limiting and retries are in
   [docs/api-limits-and-permissions.md](docs/api-limits-and-permissions.md).
+
+## Assumptions and known limitations
+
+- A deal counts as won when its stage is closed with a probability of 1; open means not closed.
+- Amounts are in the portal's currency and are not converted.
+- Owners appear as HubSpot owner ids, not names, and deal-to-company links are not synced.
+- A deleted record stays in the dashboard until the next full read (at most 7 days by default).
+- Tested against a small portal (about 120 deals, 120 contacts, 30 companies). Rate-limit handling and the
+  10,000-result search cap were tested only against a fake HubSpot, not a large live account.
+- A first full read of about a million contacts may approach the 3600 second job timeout.
+
+## Testing it
+
+You need a HubSpot account (a free one is enough, nothing here is paid) and a private-app token with the three
+read scopes above. Without HubSpot, `pytest tests/` runs the whole sync against a fake HubSpot with made-up data.
 
 ## Develop
 

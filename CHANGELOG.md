@@ -8,6 +8,8 @@
 - **Deals** dashboard: average won deal, average sales cycle, open value expected to close in 30 days, open
   deals not touched for 30 days, open value by stage, won value per month, open deals by owner, and the lists of
   deals about to close and gone quiet.
+- Insight cards for NousViz's Insights page: HubSpot at a glance, deals closing soon, open deals untouched for
+  30 days (shown only when there are some) and the last sync. The data-description score is now 100/100.
 - The plugin now has two navigation entries, so NousViz shows it as an expandable group (Overview, Deals,
   Data guide, Settings) like other plugins, instead of a single link.
 

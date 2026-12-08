@@ -611,6 +611,50 @@ def test_deals_dashboard_queries_match_the_data(db, hs):
     assert rows("stale_open_count")[0][0] == 3
 
 
+def insight_queries():
+    return {q["id"]: q["sql"] for q in yaml.safe_load((ROOT / "insights.yaml").read_text())["queries"]}
+
+
+@needs_db
+def test_insights_are_safe_on_an_empty_install(db):
+    cur = db.cursor()
+    rows = {}
+    for name, sql in insight_queries().items():
+        cur.execute(sql)
+        rows[name] = cur.fetchall()
+    assert rows["crm_summary"] == [(0, 0, 0, 0)]                      # zeros, not an error
+    assert rows["deals_closing_soon"] == [] and rows["stale_open_deals"] == [] and rows["last_sync"] == []
+
+
+@needs_db
+def test_insights_match_the_data(db, hs):
+    run_sync(hs)
+    cur, sql = db.cursor(), insight_queries()
+    open_ = [d for d in hs.deals if d["properties"]["dealstage"] in ("appointment", "qualified")]
+    cur.execute(sql["crm_summary"])
+    deals, value, companies, contacts = cur.fetchone()
+    assert (deals, companies, contacts) == (len(open_), 130, 205)
+    assert value == sum(Decimal(d["properties"]["amount"]) for d in open_ if d["properties"]["amount"])
+
+    soon = [d for d in open_ if d["properties"]["closedate"]]
+    cur.execute(sql["deals_closing_soon"])
+    n, v = cur.fetchone()
+    assert n == len(soon) and v == sum(Decimal(d["properties"]["amount"]) for d in soon if d["properties"]["amount"])
+
+    cur.execute(sql["stale_open_deals"])                               # nothing is stale: the card stays away
+    assert cur.fetchall() == []
+    cur.execute("UPDATE hubspot_deals SET updated_hs = now() - interval '45 days' WHERE id = ANY(%s)",
+                ([d["id"] for d in open_[:4]],))
+    db.commit()
+    cur.execute(sql["stale_open_deals"])
+    n, v, since = cur.fetchone()
+    assert n == 4 and since < dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=44)
+
+    cur.execute(sql["last_sync"])
+    at, d, c, k = cur.fetchone()
+    assert (d, c, k) == ("250", "130", "205") and client_mod.parse_timestamp(at) is not None
+
+
 @needs_db
 def test_migration_rolls_back_cleanly(db):
     cur = db.cursor()

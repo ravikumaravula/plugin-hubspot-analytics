@@ -1,0 +1,59 @@
+# insights.yaml: cards for NousViz's Insights page.
+# Every query reads only this plugin's tables and sets fallback_empty, so the page
+# is safe before the first sync. A card that has nothing to say returns no rows.
+
+queries:
+  - id: crm_summary
+    label: HubSpot at a glance
+    description: Open deals and their value, and how many companies and contacts are synced.
+    severity: info
+    sql: >
+      SELECT
+        (SELECT count(*) FROM hubspot_deals d
+           JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+          WHERE NOT d.archived AND NOT s.is_closed)                       AS open_deals,
+        (SELECT coalesce(sum(d.amount), 0) FROM hubspot_deals d
+           JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+          WHERE NOT d.archived AND NOT s.is_closed)                       AS open_pipeline_value,
+        (SELECT count(*) FROM hubspot_companies WHERE NOT archived)       AS companies,
+        (SELECT count(*) FROM hubspot_contacts WHERE NOT archived)        AS contacts
+    fallback_empty: true
+
+  - id: deals_closing_soon
+    label: Deals expected to close in the next 30 days
+    description: Open deals whose expected close date is within 30 days, and their value.
+    severity: info
+    sql: >
+      SELECT count(*) AS deals, coalesce(sum(d.amount), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+        AND d.close_date >= now() AND d.close_date < now() + interval '30 days'
+      HAVING count(*) > 0
+    fallback_empty: true
+
+  - id: stale_open_deals
+    label: Open deals nobody has touched for 30 days
+    description: Follow up or close these out. Only shown when there are some.
+    severity: warning
+    sql: >
+      SELECT count(*) AS deals, coalesce(sum(d.amount), 0) AS value, min(d.updated_hs) AS quietest_since
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed AND d.updated_hs < now() - interval '30 days'
+      HAVING count(*) > 0
+    fallback_empty: true
+
+  - id: last_sync
+    label: Last HubSpot sync
+    description: >
+      When the plugin last finished a sync and how many records that run wrote. A run after the first writes only
+      what changed in HubSpot, so small or zero counts are normal.
+    severity: info
+    sql: >
+      SELECT value->>'at' AS last_sync_at,
+             value->'rows'->>'deals' AS deals, value->'rows'->>'companies' AS companies,
+             value->'rows'->>'contacts' AS contacts
+      FROM hubspot_sync_state
+      WHERE key = 'last_run'
+    fallback_empty: true

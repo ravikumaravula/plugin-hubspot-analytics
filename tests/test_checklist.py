@@ -204,6 +204,8 @@ def sql_texts():
     for d in MANIFEST["dashboards"]:
         for panel in yaml.safe_load((ROOT / d["file"]).read_text())["panels"]:
             yield d["file"], panel["query"]
+    for q in yaml.safe_load((ROOT / "insights.yaml").read_text())["queries"]:
+        yield "insights.yaml", q["sql"]
 
 
 def test_sql_touches_only_declared_tables():
@@ -339,7 +341,16 @@ def test_semantic_score_is_high():
     if "No module named nousviz_sdk" in done.stderr:
         pytest.skip("the real nousviz_sdk is not installed")
     score = int(re.search(r"Semantic score:\s*(\d+)/100", done.stdout).group(1))
-    assert score >= 90, done.stdout[-800:]
+    assert score == 100, done.stdout[-800:]
+
+
+def test_insight_cards_are_well_formed():
+    queries = yaml.safe_load((ROOT / "insights.yaml").read_text())["queries"]
+    ids = [q["id"] for q in queries]
+    assert queries and len(ids) == len(set(ids))
+    for q in queries:
+        assert q.get("fallback_empty") is True and q["label"] and q["description"], q["id"]
+        assert q["severity"] in {"critical", "warning", "info", "good", "tip"}, q["id"]
 
 
 # ── the repository itself ────────────────────────────────────────────────────

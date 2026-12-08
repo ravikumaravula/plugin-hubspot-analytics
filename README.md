@@ -31,6 +31,11 @@ In NousViz: Marketplace → Install from URL →
 - open pipeline value by stage, won value per month, open deals by owner
 - the open deals about to close, and the open deals nobody has touched for 30 days
 
+**Contacts & companies**:
+- contacts, new contacts in 30 days, contacts without a lifecycle stage, companies
+- new contacts per week, new companies per month
+- companies by industry, and the newest companies (no contact emails or names are shown)
+
 ## What to know
 
 - **Datasets.** Deals (with their pipeline stages), companies and contacts each have a Yes/No switch. A

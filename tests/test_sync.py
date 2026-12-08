@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import os
+import re
 import sys
 import types
 from decimal import Decimal
@@ -653,6 +654,53 @@ def test_insights_match_the_data(db, hs):
     cur.execute(sql["last_sync"])
     at, d, c, k = cur.fetchone()
     assert (d, c, k) == ("250", "130", "205") and client_mod.parse_timestamp(at) is not None
+
+
+@needs_db
+def test_contacts_dashboard_queries_match_the_data(db, hs):
+    run_sync(hs)
+    panels, cur = all_panels(), db.cursor()
+
+    def rows(name):
+        cur.execute(panels[f"contacts/{name}"]["query"])
+        return cur.fetchall()
+
+    # shape the data so every panel has something to tell: 30 older contacts, 5 contacts with an empty
+    # lifecycle stage, companies in other industries (one written the way HubSpot sends it), one archived
+    cur.execute("UPDATE hubspot_contacts SET created_hs = now() - interval '60 days' WHERE id = ANY(%s)",
+                ([c["id"] for c in hs.contacts[:30]],))
+    cur.execute("UPDATE hubspot_contacts SET lifecycle_stage = '' WHERE id = ANY(%s)",
+                ([c["id"] for c in hs.contacts[30:35]],))
+    cur.execute("UPDATE hubspot_companies SET industry = 'FINANCIAL_SERVICES' WHERE id = ANY(%s)",
+                ([c["id"] for c in hs.companies[:10]],))
+    cur.execute("UPDATE hubspot_companies SET industry = NULL WHERE id = ANY(%s)",
+                ([c["id"] for c in hs.companies[10:14]],))
+    cur.execute("UPDATE hubspot_companies SET archived = true WHERE id = %s", (hs.companies[-1]["id"],))
+    db.commit()
+
+    no_stage_in_fixture = sum(1 for c in hs.contacts if c["properties"]["lifecyclestage"] is None)
+    assert rows("contacts_total") == [(205,)]
+    assert rows("contacts_new_30d") == [(205 - 30,)]
+    assert rows("contacts_no_lifecycle") == [(no_stage_in_fixture + 5 - sum(
+        1 for c in hs.contacts[30:35] if c["properties"]["lifecyclestage"] is None),)]
+    assert rows("companies_total") == [(129,)]
+
+    weekly = rows("contacts_new_weekly")
+    assert sum(r[1] for r in weekly) == 205 and [r[0] for r in weekly] == sorted(r[0] for r in weekly)
+    assert sum(r[1] for r in rows("companies_new_monthly")) == 129      # the archived one is left out
+
+    industries = dict(rows("companies_by_industry"))
+    assert industries["Financial Services"] == 10 and industries["Not set"] == 4        # codes read as words
+    assert industries["Software"] == 129 - 14 and "SOFTWARE" not in industries
+    listed = rows("newest_companies")
+    assert len(listed) == 15 and all(r[0] for r in listed)
+    assert all(r[3] is not None for r in listed)
+    assert not any(hs.companies[-1]["properties"]["name"] == r[0] for r in listed)      # archived: hidden
+
+    # personal data never reaches a panel: no query names an email or a person's name
+    for panel in panels.values():
+        if panel["id"] in ("contacts_total", "contacts_new_30d", "contacts_no_lifecycle", "contacts_new_weekly"):
+            assert not re.search(r"\b(email|first_name|last_name)\b", panel["query"])
 
 
 @needs_db

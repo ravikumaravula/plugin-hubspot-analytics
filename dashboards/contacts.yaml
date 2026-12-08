@@ -1,0 +1,96 @@
+# Contacts & companies: how the audience is growing and who the companies are.
+# Every panel reads only this plugin's tables. Shows counts and company names only:
+# no contact emails or names are displayed. Empty when contacts or companies are switched off.
+title: Contacts & companies
+db_engine: postgres
+refresh_seconds: 300
+
+panels:
+  - id: contacts_total
+    type: stat
+    label: Contacts
+    query: >
+      SELECT count(*) AS value FROM hubspot_contacts WHERE NOT archived
+    fallback_empty: true
+
+  - id: contacts_new_30d
+    type: stat
+    label: New contacts (30 days)
+    query: >
+      SELECT count(*) AS value FROM hubspot_contacts
+      WHERE NOT archived AND created_hs >= now() - interval '30 days'
+    fallback_empty: true
+
+  - id: contacts_no_lifecycle
+    type: stat
+    label: Contacts without a lifecycle stage
+    query: >
+      SELECT count(*) AS value FROM hubspot_contacts
+      WHERE NOT archived AND coalesce(lifecycle_stage, '') = ''
+    fallback_empty: true
+
+  - id: companies_total
+    type: stat
+    label: Companies
+    query: >
+      SELECT count(*) AS value FROM hubspot_companies WHERE NOT archived
+    fallback_empty: true
+
+  - id: contacts_new_weekly
+    type: line_chart
+    label: New contacts per week (26 weeks)
+    query: >
+      SELECT date_trunc('week', created_hs) AS x, count(*) AS y
+      FROM hubspot_contacts
+      WHERE NOT archived AND created_hs >= now() - interval '26 weeks'
+      GROUP BY 1 ORDER BY 1
+    x_key: x
+    y_key: y
+    x_label: Week
+    y_label: New contacts
+    fallback_empty: true
+
+  - id: companies_new_monthly
+    type: line_chart
+    label: New companies per month (12 months)
+    query: >
+      SELECT date_trunc('month', created_hs) AS x, count(*) AS y
+      FROM hubspot_companies
+      WHERE NOT archived AND created_hs >= now() - interval '12 months'
+      GROUP BY 1 ORDER BY 1
+    x_key: x
+    y_key: y
+    x_label: Month
+    y_label: New companies
+    fallback_empty: true
+
+  # HubSpot sends industries as CODES_LIKE_THIS: shown as words.
+  - id: companies_by_industry
+    type: bar_chart
+    label: Companies by industry (top 10)
+    query: >
+      SELECT coalesce(nullif(initcap(replace(industry, '_', ' ')), ''), 'Not set') AS x, count(*) AS y
+      FROM hubspot_companies
+      WHERE NOT archived
+      GROUP BY 1 ORDER BY y DESC, x LIMIT 10
+    x_key: x
+    y_key: y
+    x_label: Industry
+    y_label: Companies
+    fallback_empty: true
+
+  - id: newest_companies
+    type: table
+    label: Newest companies
+    query: >
+      SELECT name, domain, initcap(replace(industry, '_', ' ')) AS industry, created_hs
+      FROM hubspot_companies
+      WHERE NOT archived
+      ORDER BY created_hs DESC NULLS LAST, name
+      LIMIT 15
+    columns:
+      - { key: name,       label: Company }
+      - { key: domain,     label: Website }
+      - { key: industry,   label: Industry }
+      - { key: created_hs, label: Added in HubSpot, type: datetime }
+    fallback_empty: true

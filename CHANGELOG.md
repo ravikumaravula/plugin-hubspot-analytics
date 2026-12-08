@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+- **Contacts & companies** dashboard: contacts, new contacts, contacts without a lifecycle stage, companies, new
+  contacts per week, new companies per month, companies by industry (codes shown as words) and the newest
+  companies. It shows counts and company names only, never contact emails or names.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

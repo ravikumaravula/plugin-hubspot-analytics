@@ -1,0 +1,43 @@
+# metrics.yaml: certified KPIs over one table each.
+# The pipeline KPIs on the dashboard (open pipeline value, win rate) need a join to
+# the stage table, so they live in dashboards/overview.yaml rather than here.
+
+version: 1
+metrics:
+  - id: deal_count
+    label: Deals
+    description: The number of deals that still exist in HubSpot.
+    sql: "count(*) FILTER (WHERE NOT archived)"
+    table: hubspot_deals
+    db: postgres
+    unit: count
+    caveat: Includes won and lost deals; it is not the open count.
+    certified: true
+
+  - id: average_deal_amount
+    label: Average deal amount
+    description: The average amount of deals that have an amount.
+    sql: "avg(amount) FILTER (WHERE NOT archived)"
+    table: hubspot_deals
+    db: postgres
+    unit: money_native
+    caveat: Deals with no amount are left out, not counted as zero.
+    certified: true
+
+  - id: company_count
+    label: Companies
+    description: The number of companies that still exist in HubSpot.
+    sql: "count(*) FILTER (WHERE NOT archived)"
+    table: hubspot_companies
+    db: postgres
+    unit: count
+    certified: true
+
+  - id: contact_count
+    label: Contacts
+    description: The number of contacts that still exist in HubSpot.
+    sql: "count(*) FILTER (WHERE NOT archived)"
+    table: hubspot_contacts
+    db: postgres
+    unit: count
+    certified: true

@@ -2,13 +2,12 @@
 #
 # Copies HubSpot CRM contacts, companies, deals and pipeline stages into
 # NousViz's Postgres and shows a pipeline and funnel dashboard.
-# Work in progress: the sync script, routes and hooks are added in later commits.
 
 name: hubspot-analytics
 display_name: HubSpot Analytics
 version: 0.1.0
 description: >
-  HubSpot CRM and funnel analytics in NousViz. Paste a private-app access
+  HubSpot CRM and funnel analytics in NousViz. Paste a HubSpot private-app access
   token and the plugin syncs contacts, companies, deals and pipeline stages,
   then shows open pipeline, win rate, a deal funnel by stage and a contact
   lifecycle funnel.
@@ -44,7 +43,57 @@ connections:
         required: true
         description: >
           Stored encrypted. Create it in HubSpot under Settings, Integrations,
-          Private Apps.
+          Private Apps. Scopes: crm.objects.deals.read,
+          crm.objects.companies.read, crm.objects.contacts.read.
+      - name: expected_portal_id
+        label: Expected portal id (optional)
+        type: text
+        required: false
+        description: >
+          A token belongs to exactly one HubSpot portal. Enter that portal's
+          id (shown in HubSpot's account menu) and a sync stops with a clear
+          message if the pasted token is for a different portal.
+      - name: sync_deals
+        label: Deals and pipelines
+        type: select
+        required: false
+        default: "yes"
+        options:
+          - { label: "Yes: sync deals and their pipeline stages", value: "yes" }
+          - { label: "No: do not fetch deals", value: "no" }
+        description: >
+          Needed for the pipeline panels. Switched-off datasets are not
+          requested from HubSpot at all.
+      - name: sync_companies
+        label: Companies
+        type: select
+        required: false
+        default: "yes"
+        options:
+          - { label: "Yes: sync companies", value: "yes" }
+          - { label: "No: do not fetch companies", value: "no" }
+      - name: sync_contacts
+        label: Contacts
+        type: select
+        required: false
+        default: "yes"
+        options:
+          - { label: "Yes: sync contacts (stores emails and names)", value: "yes" }
+          - { label: "No: do not fetch contacts (no personal data stored)", value: "no" }
+        description: >
+          Needed for the contact lifecycle funnel. Choose No to keep
+          personal data out of NousViz.
+      - name: full_refresh_days
+        label: Full refresh every (days)
+        type: number
+        required: false
+        default: 7
+        description: >
+          After the first sync, each run fetches only records changed since
+          the last one. HubSpot's change search cannot see deleted records, so
+          every this many days the plugin re-reads everything to notice them.
+          0 turns this off (deleted records then stay until you click Full
+          resync).
 
 databases:
   postgres:
@@ -57,14 +106,125 @@ databases:
       - hubspot_sync_state
 
 navigation:
-  - label: Overview
-    href: /plugin/hubspot-analytics/overview
-    icon: LayoutDashboard
-  - label: Settings
-    href: /plugin/hubspot-analytics/settings
-    icon: Settings
+  - label: HubSpot Analytics
+    path: /plugin/hubspot-analytics
+    icon: BarChart2
 
 dashboards:
   - name: overview
     label: Overview
     file: dashboards/overview.yaml
+
+sync:
+  script: src/hubspot_analytics_sync.py
+  schedule: "15 */6 * * *"
+  supports_incremental: false     # the plugin keeps its own per-dataset watermark (see docs/api-limits-and-permissions.md)
+  execution_mode: async
+  concurrency_policy: skip_if_running
+  timeout_seconds: 3600
+
+hooks:
+  on_credentials_saved: hooks.lifecycle:on_credentials_saved
+  on_first_run_success: hooks.lifecycle:on_first_run_success
+
+permissions:
+  default: read
+  routes:
+    - method: POST
+      level: configure
+
+actions:
+  - id: test_connection
+    label: Test connection
+    slot: settings_tab_footer
+    style: secondary
+    icon: check-circle
+    endpoint: POST /api/plugins/hubspot-analytics/test-connection
+    disabled_when: no_credentials
+
+  - id: run_sync
+    label: Run sync
+    slot: settings_tab_footer
+    style: primary
+    icon: download
+    endpoint: POST /api/plugins/hubspot-analytics/sync-now
+    confirm: >
+      Run a sync now? The first run reads every deal, company and contact and
+      can take a few minutes on a large portal.
+    disabled_when: sync_in_progress
+
+  - id: full_resync
+    label: Full resync
+    slot: settings_tab_footer
+    style: secondary
+    icon: refresh-cw
+    endpoint: POST /api/plugins/hubspot-analytics/full-resync
+    confirm: >
+      Re-read every record from HubSpot on the next run? Use this after
+      changing which datasets are on, or to clear records deleted in HubSpot.
+    disabled_when: sync_in_progress
+
+setup_checklist:
+  show_until: all_done
+  items:
+    - id: save_credentials
+      label: Paste your HubSpot private-app access token below
+      done_if: credentials_saved
+    - id: test_connection
+      label: Click "Test connection" to see the portal and which objects the token can read
+      done_if: last_test_success
+    - id: first_sync
+      label: Click "Run sync" for the first sync
+      done_if: first_sync_success
+    - id: schedule_live
+      label: Confirm the 6-hourly sync is scheduled
+      done_if: schedule_active
+
+
+# ── Datasets (generated from semantics.yaml — do not edit) ──
+datasets:
+- name: hubspot_pipeline_stages
+  label: Deal pipeline stages
+  description: |-
+    The stages of every deal pipeline, in order, with whether each one closes a deal as won or lost.
+
+    Join deals on pipeline_id and stage_id together. A stage is open when is_closed is false. A deal is won when its stage has is_closed_won true, and lost when is_closed is true and is_closed_won is false. display_order sorts the stages inside one pipeline; it is not comparable across pipelines.
+  grain: one row per pipeline stage
+  semantic_type: reference
+  db: postgres
+- name: hubspot_deals
+  label: Deals
+  description: |-
+    Every deal copied from HubSpot with its amount, stage, owner and key dates.
+
+    Leave out archived rows (archived is true): those deals no longer exist in HubSpot. amount can be empty; treat that as unknown, not zero. Amounts are in the portal's currency and may be summed only for deals of one portal. Open pipeline is the sum of amount for deals whose stage is not closed. close_date is the expected close date while a deal is open and the actual one once it is won or lost.
+  grain: one row per deal
+  semantic_type: fact
+  db: postgres
+  freshness:
+    updates: on_sync
+    lag: 6h
+    partial_latest: none
+- name: hubspot_companies
+  label: Companies
+  description: Every company copied from HubSpot with its name, website domain and industry.
+  grain: one row per company
+  semantic_type: dimension
+  db: postgres
+- name: hubspot_contacts
+  label: Contacts
+  description: |-
+    Every contact copied from HubSpot with their lifecycle stage and lead status. Holds personal data.
+
+    Leave out archived rows. lifecycle_stage can be empty. The standard order of lifecycle stages is subscriber, lead, marketingqualifiedlead, salesqualifiedlead, opportunity, customer, evangelist, other. Never show email or names in a shared report; count contacts instead.
+  grain: one row per contact
+  semantic_type: dimension
+  db: postgres
+- name: hubspot_sync_state
+  label: Sync state
+  description: The plugin's own bookkeeping, such as the portal, per-dataset watermarks and the last run.
+    Not business data.
+  grain: one row per checkpoint key
+  semantic_type: operational
+  db: postgres
+# ── End of generated datasets ──

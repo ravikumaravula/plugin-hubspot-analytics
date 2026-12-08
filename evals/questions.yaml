@@ -1,0 +1,89 @@
+# evals/questions.yaml: the questions users ask of this plugin's data.
+# No real figures, names or expected answers.
+
+version: 1
+evals:
+  tier: B
+
+questions:
+  - id: q-01
+    question: How much is in our open pipeline, and in how many deals?
+    audience: sales lead
+    verdict: answerable
+    data: [hubspot_deals.amount, pipeline_id, stage_id, archived, hubspot_pipeline_stages.is_closed]
+    expected_shape: one count and one amount
+    key_points:
+      - Joins deals to stages on pipeline_id and stage_id together.
+      - Counts only deals whose stage is not closed and that are not archived.
+      - Says that deals with no amount are in the count but add nothing to the value.
+
+  - id: q-02
+    question: What is our win rate over the last 30 days?
+    audience: sales lead
+    verdict: answerable
+    data: [hubspot_deals.close_date, stage_id, pipeline_id, hubspot_pipeline_stages.is_closed, is_closed_won]
+    expected_shape: a percentage between 0 and 100
+    key_points:
+      - Divides won by won plus lost, and uses only deals closed in the period.
+      - Says what it does when no deal closed in the period.
+
+  - id: q-03
+    question: How many deals are in each stage of each pipeline?
+    audience: sales lead
+    verdict: answerable
+    data: [hubspot_deals.stage_id, pipeline_id, hubspot_pipeline_stages.stage_label, pipeline_label, display_order]
+    expected_shape: one row per stage in pipeline order, including stages with no deals
+    key_points:
+      - Lists stages with zero deals instead of leaving them out.
+      - Keeps pipelines apart and orders stages by display_order.
+
+  - id: q-04
+    question: How are our contacts spread across lifecycle stages?
+    audience: marketing lead
+    verdict: answerable
+    data: [hubspot_contacts.lifecycle_stage, archived]
+    expected_shape: one row per lifecycle stage with a count
+    key_points:
+      - Reports counts only, never names or emails.
+      - Shows contacts with no lifecycle stage as unknown.
+
+  - id: q-05
+    question: How many deals did we create each week this half year?
+    audience: sales lead
+    verdict: answerable
+    data: [hubspot_deals.created_hs, archived]
+    expected_shape: one row per week
+    key_points:
+      - Counts deals by the week they were created in HubSpot.
+      - Notes that deals deleted in HubSpot are not counted.
+
+  - id: q-06
+    question: Which sales rep closed the most deals this quarter?
+    audience: sales lead
+    verdict: partly
+    data: [hubspot_deals.owner_id, stage_id, close_date]
+    missing: >-
+      Only HubSpot owner ids are stored, not names, so the answer can rank owners but cannot name them.
+    key_points:
+      - Ranks owner ids by won deals closed in the quarter.
+      - Says it cannot give the rep's name.
+
+  - id: q-07
+    question: How long do deals usually spend in each stage?
+    audience: sales lead
+    verdict: other_data
+    data: [hubspot_deals.stage_id]
+    missing: >-
+      Stage history is not stored. Only the current stage is kept, so time in stage cannot be computed.
+    key_points:
+      - Says plainly that stage history is not in this data.
+
+  - id: q-08
+    question: Which company has the most open deal value?
+    audience: sales lead
+    verdict: other_data
+    data: [hubspot_companies.name, hubspot_deals.amount]
+    missing: >-
+      Deals are not linked to companies; associations are not synced.
+    key_points:
+      - Says that the link between a deal and a company is not in this data.

@@ -1,0 +1,176 @@
+# semantics.yaml: what this plugin's data means.
+#
+# Agents, the data catalog and people new to the plugin read this instead of
+# guessing from column names. The `datasets:` block in plugin.yaml is generated
+# from it:
+#   python -m nousviz_sdk.semantics check .
+#   python -m nousviz_sdk.semantics build-comments . --update-manifest
+# No real figures or customer names belong in this file.
+
+version: 1
+plugin: hubspot-analytics
+display_name: HubSpot Analytics
+
+purpose: >
+  A copy of one HubSpot portal's CRM: its deals, the pipeline stages they sit in, its companies and its
+  contacts, kept up to date by the sync. Used to report on open pipeline, wins and the sales funnel.
+
+entities:
+  deal:
+    key: hubspot_deals.id
+    meaning: One sales opportunity in HubSpot, in one pipeline stage.
+    notes: id is HubSpot's own record id, as text. A deal belongs to a stage through pipeline_id and stage_id together.
+  stage:
+    key: hubspot_pipeline_stages.stage_id
+    meaning: One step of a deal pipeline, with whether it closes a deal as won or lost.
+    notes: stage_id is only unique inside a pipeline; join on pipeline_id and stage_id.
+  company:
+    key: hubspot_companies.id
+    meaning: An organisation in HubSpot's CRM.
+  contact:
+    key: hubspot_contacts.id
+    meaning: A person in HubSpot's CRM.
+    notes: Holds personal data.
+
+vocabulary:
+  units:
+    money_native: An amount in the portal's own company currency. The plugin does not convert currencies.
+    count: A whole number of things.
+  join_rules:
+    - hubspot_deals joins hubspot_pipeline_stages on pipeline_id and stage_id together, never on stage_id alone.
+    - owner_id is a HubSpot owner id. Owner names are not stored, so owner_id cannot be joined to a person here.
+    - Deals, companies and contacts are not linked to each other in this data (associations are not synced).
+
+time:
+  timezone: UTC
+  grain: Every table is one row per HubSpot record; none is a time series.
+  partial: A sync copies HubSpot at one moment. Changes made in HubSpot since the last sync are not here yet.
+
+tables:
+  hubspot_pipeline_stages:
+    db: postgres
+    label: Deal pipeline stages
+    semantic_type: reference
+    grain: one row per pipeline stage
+    description: The stages of every deal pipeline, in order, with whether each one closes a deal as won or lost.
+    agent_notes: >
+      Join deals on pipeline_id and stage_id together. A stage is open when is_closed is false. A deal is won
+      when its stage has is_closed_won true, and lost when is_closed is true and is_closed_won is false.
+      display_order sorts the stages inside one pipeline; it is not comparable across pipelines.
+    columns:
+      pipeline_id: {description: "HubSpot's id of the pipeline the stage belongs to.", unit: id}
+      pipeline_label: {description: "The pipeline's name.", unit: text}
+      stage_id: {description: "HubSpot's id of the stage; unique only within its pipeline.", unit: id}
+      stage_label: {description: "The stage's name.", unit: text}
+      display_order: {description: "Position of the stage inside its pipeline, first stage 0.", unit: count}
+      is_closed: {description: "True when a deal in this stage is finished, won or lost.", unit: flag}
+      is_closed_won: {description: "True when a deal in this stage counts as won.", unit: flag}
+      probability: {description: "HubSpot's win probability for the stage, from 0 to 1.", unit: ratio}
+      synced_at: {description: "When the sync last saw this stage.", unit: timestamp_utc}
+    tests:
+      between: {probability: [0, 1]}
+
+  hubspot_deals:
+    db: postgres
+    label: Deals
+    semantic_type: fact
+    grain: one row per deal
+    description: Every deal copied from HubSpot with its amount, stage, owner and key dates.
+    freshness: {updates: on_sync, lag: 6h, partial_latest: none}
+    agent_notes: >
+      Leave out archived rows (archived is true): those deals no longer exist in HubSpot. amount can be empty;
+      treat that as unknown, not zero. Amounts are in the portal's currency and may be summed only for deals
+      of one portal. Open pipeline is the sum of amount for deals whose stage is not closed. close_date is the
+      expected close date while a deal is open and the actual one once it is won or lost.
+    columns:
+      id: {description: "HubSpot's id of the deal, as text.", unit: id}
+      name: {description: "The deal's name.", unit: text}
+      amount: {description: "The deal's value in the portal's currency; empty when HubSpot has none.", unit: money_native}
+      pipeline_id: {description: "The pipeline the deal is in (joins hubspot_pipeline_stages).", unit: id}
+      stage_id: {description: "The deal's current stage (joins hubspot_pipeline_stages with pipeline_id).", unit: id}
+      owner_id: {description: "HubSpot id of the user who owns the deal.", unit: id, dimension: "hubspot-analytics:owner_id"}
+      close_date: {description: "Expected close date while open, actual close date once closed; empty if not set.", unit: timestamp_utc}
+      created_hs: {description: "When the deal was created in HubSpot.", unit: timestamp_utc}
+      updated_hs: {description: "When the deal was last changed in HubSpot.", unit: timestamp_utc}
+      archived: {description: "True when HubSpot no longer returns the deal (deleted or archived there).", unit: flag}
+      properties: {description: "The HubSpot properties the plugin requested, as JSON.", unit: text}
+      synced_at: {description: "When the sync last wrote this row.", unit: timestamp_utc}
+
+  hubspot_companies:
+    db: postgres
+    label: Companies
+    semantic_type: dimension
+    grain: one row per company
+    description: Every company copied from HubSpot with its name, website domain and industry.
+    columns:
+      id: {description: "HubSpot's id of the company, as text.", unit: id}
+      name: {description: "The company's name.", unit: text}
+      domain: {description: "The company's website domain.", unit: text, dimension: domain}
+      industry: {description: "HubSpot's industry value for the company.", unit: text}
+      owner_id: {description: "HubSpot id of the user who owns the company.", unit: id, dimension: "hubspot-analytics:owner_id"}
+      created_hs: {description: "When the company was created in HubSpot.", unit: timestamp_utc}
+      updated_hs: {description: "When the company was last changed in HubSpot.", unit: timestamp_utc}
+      archived: {description: "True when HubSpot no longer returns the company.", unit: flag}
+      properties: {description: "The HubSpot properties the plugin requested, as JSON.", unit: text}
+      synced_at: {description: "When the sync last wrote this row.", unit: timestamp_utc}
+
+  hubspot_contacts:
+    db: postgres
+    label: Contacts
+    semantic_type: dimension
+    grain: one row per contact
+    description: Every contact copied from HubSpot with their lifecycle stage and lead status. Holds personal data.
+    agent_notes: >
+      Leave out archived rows. lifecycle_stage can be empty. The standard order of lifecycle stages is
+      subscriber, lead, marketingqualifiedlead, salesqualifiedlead, opportunity, customer, evangelist, other.
+      Never show email or names in a shared report; count contacts instead.
+    columns:
+      id: {description: "HubSpot's id of the contact, as text.", unit: id}
+      email: {description: "The contact's email address. Personal data.", unit: text, sensitive: true}
+      first_name: {description: "The contact's first name. Personal data.", unit: text, sensitive: true}
+      last_name: {description: "The contact's last name. Personal data.", unit: text, sensitive: true}
+      lifecycle_stage: {description: "HubSpot's lifecycle stage for the contact, such as lead or customer.", unit: text}
+      lead_status: {description: "HubSpot's lead status, such as new or open; often empty.", unit: text}
+      owner_id: {description: "HubSpot id of the user who owns the contact.", unit: id, dimension: "hubspot-analytics:owner_id"}
+      created_hs: {description: "When the contact was created in HubSpot.", unit: timestamp_utc}
+      updated_hs: {description: "When the contact was last changed in HubSpot.", unit: timestamp_utc}
+      archived: {description: "True when HubSpot no longer returns the contact.", unit: flag}
+      properties: {description: "The HubSpot properties the plugin requested, as JSON. Includes personal data.", unit: text, sensitive: true}
+      synced_at: {description: "When the sync last wrote this row.", unit: timestamp_utc}
+
+  hubspot_sync_state:
+    db: postgres
+    label: Sync state
+    semantic_type: operational
+    grain: one row per checkpoint key
+    description: The plugin's own bookkeeping, such as the portal, per-dataset watermarks and the last run. Not business data.
+    columns:
+      key: {description: "Name of the checkpoint: portal, cursor or last_run.", unit: text}
+      value: {description: "The checkpoint's contents, as JSON.", unit: text}
+      updated_at: {description: "When the checkpoint last changed.", unit: timestamp_utc}
+
+columns: {}
+
+rules:
+  archived: Count only rows where archived is false; archived rows are records HubSpot has since removed.
+  open_deal: A deal is open when its stage is not closed. Join to hubspot_pipeline_stages to know.
+  currency: Add amounts only inside one portal; there is no currency column and no conversion.
+
+glossary:
+  Open pipeline:
+    meaning: The total amount of deals whose stage is not closed.
+    synonyms: [pipeline value, open pipeline value]
+  Win rate:
+    meaning: Deals won divided by deals won plus lost, among deals closed in the period.
+    synonyms: [close rate]
+
+sensitive:
+  personal: [hubspot_contacts.email, hubspot_contacts.first_name, hubspot_contacts.last_name, hubspot_contacts.properties]
+  operational: [hubspot_sync_state.value]
+  rule: Contacts hold personal data. Report counts, not names or emails, and do not copy them out of the instance.
+
+not_in_this_data:
+  - Stage history. Only a deal's current stage is stored, so time spent in a stage cannot be computed.
+  - Owner names. Only HubSpot owner ids are stored.
+  - Links between deals, companies and contacts. Associations are not synced.
+  - Activities (emails, calls, meetings, notes) and tickets.

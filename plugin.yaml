@@ -1,0 +1,70 @@
+# plugin.yaml — hubspot-analytics
+#
+# Copies HubSpot CRM contacts, companies, deals and pipeline stages into
+# NousViz's Postgres and shows a pipeline and funnel dashboard.
+# Work in progress: the sync script, routes and hooks are added in later commits.
+
+name: hubspot-analytics
+display_name: HubSpot Analytics
+version: 0.1.0
+description: >
+  HubSpot CRM and funnel analytics in NousViz. Paste a private-app access
+  token and the plugin syncs contacts, companies, deals and pipeline stages,
+  then shows open pipeline, win rate, a deal funnel by stage and a contact
+  lifecycle funnel.
+
+license: MIT
+icon: bar-chart-2
+category: analytics
+tags: [hubspot, crm, sales, pipeline, funnel, analytics]
+visibility: public
+
+publisher:
+  slug: ravikumaravula
+  name: Ravi Kumar Avula
+
+repository: https://github.com/ravikumaravula/plugin-hubspot-analytics
+
+requires:
+  postgres: true
+
+# HubSpot private-app token, sent as `Authorization: Bearer <token>`.
+connections:
+  - name: hubspot
+    type: api_key
+    required: true
+    label: HubSpot private app
+    description: >
+      Access token of a HubSpot private app with read access to the CRM
+      objects you want to analyse. The plugin only reads.
+    fields:
+      - name: access_token
+        label: Access token
+        type: password
+        required: true
+        description: >
+          Stored encrypted. Create it in HubSpot under Settings, Integrations,
+          Private Apps.
+
+databases:
+  postgres:
+    table_prefix: hubspot_
+    tables:
+      - hubspot_pipeline_stages
+      - hubspot_deals
+      - hubspot_contacts
+      - hubspot_companies
+      - hubspot_sync_state
+
+navigation:
+  - label: Overview
+    href: /plugin/hubspot-analytics/overview
+    icon: LayoutDashboard
+  - label: Settings
+    href: /plugin/hubspot-analytics/settings
+    icon: Settings
+
+dashboards:
+  - name: overview
+    label: Overview
+    file: dashboards/overview.yaml

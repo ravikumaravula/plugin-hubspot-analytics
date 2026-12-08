@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+*.log
+.pytest_cache/
+node_modules/
+# Never commit tokens or exports of real HubSpot data
+secrets/
+*.token

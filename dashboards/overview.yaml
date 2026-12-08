@@ -1,0 +1,112 @@
+# Overview: pipeline health and funnels. Every panel reads only this plugin's tables.
+title: Overview
+db_engine: postgres
+refresh_seconds: 300
+
+panels:
+  - id: open_deals
+    type: stat
+    label: Open deals
+    query: >
+      SELECT count(*) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+    fallback_empty: true
+
+  - id: open_pipeline_value
+    type: stat
+    label: Open pipeline value
+    query: >
+      SELECT coalesce(sum(d.amount), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+    fallback_empty: true
+
+  - id: won_30d
+    type: stat
+    label: Deals won (30 days)
+    query: >
+      SELECT count(*) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND s.is_closed_won AND d.close_date >= now() - interval '30 days'
+    fallback_empty: true
+
+  - id: win_rate_30d
+    type: stat
+    label: Win rate (30 days, %)
+    query: >
+      SELECT coalesce(round(100.0 * count(*) FILTER (WHERE s.is_closed_won)
+                            / nullif(count(*), 0), 1), 0) AS value
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND s.is_closed AND d.close_date >= now() - interval '30 days'
+    fallback_empty: true
+
+  # Deal funnel: open deals per stage, in pipeline order.
+  - id: deal_funnel
+    type: bar_chart
+    label: Deals by stage
+    query: >
+      SELECT s.pipeline_label || ' / ' || s.stage_label AS x, count(d.id) AS y
+      FROM hubspot_pipeline_stages s
+      LEFT JOIN hubspot_deals d
+             ON d.pipeline_id = s.pipeline_id AND d.stage_id = s.stage_id AND NOT d.archived
+      GROUP BY s.pipeline_label, s.stage_label, s.pipeline_id, s.display_order
+      ORDER BY s.pipeline_id, s.display_order
+    x_key: x
+    y_key: y
+    x_label: Pipeline / stage
+    y_label: Deals
+    fallback_empty: true
+
+  # Contact funnel: contacts by lifecycle stage, in HubSpot's lifecycle order.
+  - id: contact_funnel
+    type: bar_chart
+    label: Contacts by lifecycle stage
+    query: >
+      SELECT coalesce(lifecycle_stage, 'unknown') AS x, count(*) AS y
+      FROM hubspot_contacts
+      WHERE NOT archived
+      GROUP BY 1
+      ORDER BY array_position(
+        ARRAY['subscriber','lead','marketingqualifiedlead','salesqualifiedlead',
+              'opportunity','customer','evangelist','other','unknown'], coalesce(lifecycle_stage, 'unknown')), 1
+    x_key: x
+    y_key: y
+    x_label: Lifecycle stage
+    y_label: Contacts
+    fallback_empty: true
+
+  - id: deals_created_weekly
+    type: line_chart
+    label: Deals created per week
+    query: >
+      SELECT date_trunc('week', created_hs) AS x, count(*) AS y
+      FROM hubspot_deals
+      WHERE NOT archived AND created_hs >= now() - interval '26 weeks'
+      GROUP BY 1 ORDER BY 1
+    x_key: x
+    y_key: y
+    x_label: Week
+    y_label: Deals created
+    fallback_empty: true
+
+  - id: largest_open_deals
+    type: table
+    label: Largest open deals
+    query: >
+      SELECT d.name, s.stage_label AS stage, d.amount, d.close_date
+      FROM hubspot_deals d
+      JOIN hubspot_pipeline_stages s ON s.pipeline_id = d.pipeline_id AND s.stage_id = d.stage_id
+      WHERE NOT d.archived AND NOT s.is_closed
+      ORDER BY d.amount DESC NULLS LAST
+      LIMIT 15
+    columns:
+      - { key: name,       label: Deal }
+      - { key: stage,      label: Stage }
+      - { key: amount,     label: Amount }
+      - { key: close_date, label: Expected close, type: datetime }
+    fallback_empty: true
